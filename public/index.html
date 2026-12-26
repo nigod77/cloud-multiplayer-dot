@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>云端碰碰球</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">CLOUD PLAYGROUND</p>
+          <h1>云端碰碰球</h1>
+        </div>
+        <div class="status-wrap">
+          <span id="connectionDot" class="dot offline"></span>
+          <span id="connectionText">正在连接服务器…</span>
+        </div>
+      </header>
+
+      <section class="card intro">
+        <div>
+          <h2>进入同一个房间，和朋友一起移动</h2>
+          <p>使用方向键或 WASD 控制你的彩色圆点。所有玩家的位置会通过云服务器实时同步。</p>
+        </div>
+        <div class="online"><strong id="playerCount">0</strong><span>在线玩家</span></div>
+      </section>
+
+      <section class="card arena-card">
+        <div id="arena" class="arena" aria-label="多人游戏场地">
+          <div class="grid"></div>
+          <div id="players"></div>
+        </div>
+        <p class="hint">方向键 / WASD 移动 · 把这个网址发给朋友即可一起玩</p>
+      </section>
+    </main>
+    <script src="/client.js" defer></script>
+  </body>
+</html>
