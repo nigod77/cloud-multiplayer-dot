@@ -24,7 +24,18 @@ git diff --quiet && git diff --cached --quiet || fail 'Server has local tracked 
 
 BEFORE="$(git rev-parse --short HEAD)"
 log "Pulling origin/$BRANCH (currently $BEFORE)."
-git pull --ff-only origin "$BRANCH"
+PULLED=false
+for attempt in 1 2 3 4 5; do
+  if git pull --ff-only origin "$BRANCH"; then
+    PULLED=true
+    break
+  fi
+  if [[ "$attempt" -lt 5 ]]; then
+    log "GitHub pull failed (attempt $attempt/5); retrying in 3 seconds."
+    sleep 3
+  fi
+done
+[[ "$PULLED" == true ]] || fail "Could not pull origin/$BRANCH after 5 attempts."
 AFTER="$(git rev-parse --short HEAD)"
 log "Deploying commit $AFTER."
 
@@ -50,7 +61,7 @@ sudo systemctl is-active --quiet "$SERVICE_NAME" || {
 }
 
 for attempt in $(seq 1 15); do
-  if curl --fail --silent --show-error --max-time 2 "$HEALTH_URL" >/dev/null; then
+  if curl --fail --silent --max-time 2 "$HEALTH_URL" >/dev/null; then
     log "Deployment successful: $AFTER is running and the HTTP health check passed."
     exit 0
   fi
