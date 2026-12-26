@@ -3,38 +3,41 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>云端碰碰球</title>
+    <meta name="theme-color" content="#111827" />
+    <title>曲江中学：夜巡</title>
     <link rel="stylesheet" href="/style.css" />
+    <script type="importmap">
+      { "imports": { "three": "/vendor/three.module.js" } }
+    </script>
+    <script type="module" src="/client.js"></script>
   </head>
   <body>
-    <main class="shell">
-      <header class="topbar">
-        <div>
-          <p class="eyebrow">CLOUD PLAYGROUND</p>
-          <h1>云端碰碰球</h1>
-        </div>
-        <div class="status-wrap">
-          <span id="connectionDot" class="dot offline"></span>
-          <span id="connectionText">正在连接服务器…</span>
-        </div>
-      </header>
-
-      <section class="card intro">
-        <div>
-          <h2>进入同一个房间，和朋友一起移动</h2>
-          <p>使用方向键或 WASD 控制你的彩色圆点。所有玩家的位置会通过云服务器实时同步。</p>
-        </div>
-        <div class="online"><strong id="playerCount">0</strong><span>在线玩家</span></div>
-      </section>
-
-      <section class="card arena-card">
-        <div id="arena" class="arena" aria-label="多人游戏场地">
-          <div class="grid"></div>
-          <div id="players"></div>
-        </div>
-        <p class="hint">方向键 / WASD 移动 · 把这个网址发给朋友即可一起玩</p>
-      </section>
-    </main>
-    <script src="/client.js" defer></script>
+    <div id="game"></div>
+    <header class="hud-top">
+      <div class="brand"><span class="seal">曲</span><div><strong>曲江中学</strong><small>校园夜巡 · 联机探索</small></div></div>
+      <div class="server-status"><i id="connectionDot"></i><span id="connectionText">正在连接服务器</span><b id="playerCount">0 人</b></div>
+    </header>
+    <section class="clock-panel">
+      <div class="clock-line"><span id="periodLabel">清晨</span><strong id="clock">06:00</strong></div>
+      <div class="clock-track"><span id="clockProgress"></span></div>
+      <div class="clock-labels"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+    </section>
+    <div class="crosshair" aria-hidden="true"><i></i><b></b></div>
+    <section id="eventCard" class="event-card hidden" aria-live="polite">
+      <span class="event-kicker">校园异闻</span><strong id="eventTitle"></strong><p id="eventDescription"></p>
+    </section>
+    <aside class="objective"><span class="objective-icon">✦</span><div><small>当前目标</small><strong id="objectiveText">探索校园，留意广播与钟声</strong></div></aside>
+    <footer class="controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span><span><kbd>鼠标</kbd> 环顾四周</span><span><kbd>Shift</kbd> 奔跑</span><span><kbd>Esc</kbd> 释放鼠标</span></footer>
+    <div id="startScreen" class="start-screen">
+      <div class="start-card">
+        <div class="start-mark">曲</div>
+        <p class="eyebrow">第一人称 · 多人联机 · 昼夜循环</p>
+        <h1>曲江中学<br /><em>夜巡</em></h1>
+        <p class="start-copy">熟悉的校园，在夜色里变得陌生。<br />和同伴一起探索，留意每个时段发生的异事。</p>
+        <button id="startButton">进入校园 <span>→</span></button>
+        <small>建议使用电脑浏览器 · 点击后锁定鼠标</small>
+      </div>
+    </div>
+    <div id="toast" class="toast hidden"></div>
   </body>
 </html>

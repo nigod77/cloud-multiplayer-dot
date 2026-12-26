@@ -1,14 +1,15 @@
 {
-  "name": "cloud-multiplayer-dot",
+  "name": "qujiang-night-watch",
   "version": "0.1.0",
   "private": true,
-  "description": "A tiny browser multiplayer game powered by a Node.js WebSocket server.",
+  "description": "A low-poly first-person multiplayer exploration game set at Qujiang Middle School.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js"
   },
   "dependencies": {
+    "three": "^0.188.0",
     "ws": "^8.18.0"
   }
 }
