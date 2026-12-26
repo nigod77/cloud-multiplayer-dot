@@ -15,7 +15,7 @@
     <div id="game"></div>
     <header class="hud-top">
       <div class="brand"><span class="seal">曲</span><div><strong>曲江中学</strong><small>校园夜巡 · 联机探索</small></div></div>
-      <div class="server-status"><i id="connectionDot"></i><span id="connectionText">正在连接服务器</span><b id="playerCount">0 人</b></div>
+      <div class="server-status"><i id="connectionDot"></i><span id="connectionText">等待登录</span><b id="playerCount">0 人</b><span id="accountMenu"></span><button id="logoutButton" class="logout-button hidden" type="button">退出</button></div>
     </header>
     <section class="clock-panel">
       <div class="clock-line"><span id="periodLabel">清晨</span><strong id="clock">06:00</strong></div>
@@ -28,7 +28,7 @@
     </section>
     <aside class="objective"><span class="objective-icon">✦</span><div><small>当前目标</small><strong id="objectiveText">探索校园，留意广播与钟声</strong></div></aside>
     <footer class="controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span><span><kbd>鼠标</kbd> 环顾四周</span><span><kbd>Shift</kbd> 奔跑</span><span><kbd>Esc</kbd> 释放鼠标</span></footer>
-    <div id="startScreen" class="start-screen">
+    <div id="startScreen" class="start-screen hidden">
       <div class="start-card">
         <div class="start-mark">曲</div>
         <p class="eyebrow">第一人称 · 多人联机 · 昼夜循环</p>
@@ -37,6 +37,22 @@
         <button id="startButton">进入校园 <span>→</span></button>
         <small>建议使用电脑浏览器 · 点击后锁定鼠标</small>
       </div>
+    </div>
+    <div id="authScreen" class="auth-screen">
+      <section class="auth-card">
+        <div class="start-mark">曲</div>
+        <p class="eyebrow">QUJIANG SCHOOL · NIGHT WATCH</p>
+        <h2 id="authTitle">同学，欢迎回来</h2>
+        <p class="auth-subtitle">登录后进入校园，与同伴一起探索。</p>
+        <form id="authForm">
+          <label>昵称<input name="nickname" autocomplete="username" minlength="2" maxlength="20" required placeholder="输入游戏昵称" /></label>
+          <label>密码<input name="password" type="password" autocomplete="current-password" minlength="6" maxlength="128" required placeholder="至少 6 位" /></label>
+          <label id="confirmField" class="hidden">确认密码<input name="confirmPassword" type="password" autocomplete="new-password" minlength="6" maxlength="128" /></label>
+          <p id="authError" class="auth-error" role="alert"></p>
+          <button id="authSubmit" type="submit">登录游戏</button>
+        </form>
+        <p class="auth-switch"><span id="switchPrompt">还没有账号？</span> <button id="switchMode" type="button">立即注册</button></p>
+      </section>
     </div>
     <div id="toast" class="toast hidden"></div>
   </body>

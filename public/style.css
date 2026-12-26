@@ -47,6 +47,22 @@ kbd { display: inline-grid; place-items: center; min-width: 21px; height: 20px; 
 .start-card button span { margin-left: 12px; }
 .start-card > small { display: block; margin-top: 17px; color: #959a98; font-size: 10px; }
 .toast { position: fixed; z-index: 4; left: 50%; bottom: 129px; transform: translateX(-50%); padding: 10px 17px; color: #f4eddb; background: #121820e8; border: 1px solid #d2b67466; box-shadow: 0 6px 24px #0004; font-size: 12px; white-space: nowrap; }
+.account-name { color: #d8c58f; }
+.logout-button { padding: 4px 9px; color: #ddd4bc; background: #111923b8; border: 1px solid #ffffff30; font-size: 10px; cursor: pointer; }
+.auth-screen { position: fixed; z-index: 6; inset: 0; display: grid; place-items: center; padding: 18px; background: linear-gradient(110deg, #090e18eb, #0c1119d9 60%, #0b1015ed); backdrop-filter: blur(5px); }
+.auth-card { width: min(430px, 100%); padding: 32px 38px 25px; background: linear-gradient(145deg, #18202af7, #111820fa); border: 1px solid #d6c28a55; box-shadow: 0 25px 90px #0008; }
+.auth-card .start-mark { width: 44px; height: 44px; margin-bottom: 14px; font-size: 27px; }
+.auth-card > .eyebrow { text-align: center; font-size: 8px; }
+.auth-card h2 { margin: 17px 0 5px; font: 500 24px 'Noto Serif SC', serif; text-align: center; }
+.auth-subtitle { margin: 0 0 22px; color: #aeb5b8; font-size: 11px; text-align: center; }
+.auth-card label { display: block; margin: 12px 0; color: #d5c69c; font-size: 11px; }
+.auth-card input { width: 100%; margin-top: 6px; padding: 12px; color: #f5f1e9; background: #0c121ae6; border: 1px solid #ffffff25; border-radius: 2px; outline: 0; font: 13px 'Source Han Sans SC', sans-serif; }
+.auth-card input:focus { border-color: #cbb16d; }
+.auth-card form > button { width: 100%; margin-top: 6px; padding: 12px; color: #191c1c; background: #d6c18b; border: 0; font: 600 13px 'Noto Serif SC', serif; letter-spacing: .12em; cursor: pointer; }
+.auth-card form > button:disabled { opacity: .65; cursor: wait; }
+.auth-error { min-height: 17px; margin: 7px 0 0; color: #e49c8c; font-size: 11px; }
+.auth-switch { margin: 19px 0 0; color: #9da5a7; font-size: 11px; text-align: center; }
+.auth-switch button { padding: 0; color: #dbc482; background: transparent; border: 0; font: inherit; cursor: pointer; }
 .hidden { display: none !important; }
 @keyframes appear { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @media (max-width: 650px) { .hud-top { padding: 16px; } .brand strong { font-size: 15px; } .brand small { font-size: 8px; } .server-status { font-size: 10px; gap: 6px; } .server-status b { margin-left: 3px; padding-left: 7px; } .clock-panel { top: 77px; right: 16px; transform: scale(.86); transform-origin: top right; } .controls { gap: 9px; flex-wrap: wrap; font-size: 9px; padding-bottom: 12px; } .objective { left: 14px; bottom: 77px; } .start-card { padding: 32px 25px; } .start-card h1 { font-size: 36px; } .toast { max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; bottom: 130px; } }

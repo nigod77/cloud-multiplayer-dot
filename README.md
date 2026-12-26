@@ -9,6 +9,8 @@
 - 运行平台：桌面浏览器（WebGL）
 - 技术栈：Three.js + Node.js + WebSocket
 - 联机：共享玩家位置、服务器统一昼夜时钟与分时校园事件
+- 账号：昵称/密码注册登录，未登录不能加入联机；密码使用 Argon2id 哈希
+- 管理端：`/admin.html`，管理员可查看在线人数、用户状态、创建和最近登录时间，并启用/停用普通账号
 
 ## 开发规范与规划
 
@@ -32,3 +34,5 @@
 ## 云服务器部署
 
 服务器安装 Node.js 后，在项目目录执行 `npm install` 和 `npm start`，并放行 TCP 端口 `3000`。如果使用域名或 HTTPS，建议在 Nginx 等反向代理后转发到 `127.0.0.1:3000`，这样浏览器会自动使用安全的 WebSocket 连接。
+
+注册、登录和会话 Cookie 在生产环境要求 HTTPS。生产服务需要单独的 `DATABASE_URL` 指向 PostgreSQL 游戏专用数据库。数据库迁移命令为 `npm run db:migrate`；管理员通过服务器 SSH 上的 `npm run admin:create` 交互创建，密码输入不回显。不要把数据库地址、密码或 `.env` 加入 Git。

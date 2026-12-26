@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#10151d" />
+    <title>校园管理台 · 曲江中学夜巡</title>
+    <link rel="stylesheet" href="/admin.css" />
+    <script src="/admin.js" defer></script>
+  </head>
+  <body>
+    <header class="bar"><a href="/">曲江中学 <span>夜巡</span></a><div><span id="adminName">管理员</span><a href="/">返回游戏</a></div></header>
+    <main>
+      <section class="intro"><div><small>QUJIANG SCHOOL · CONTROL ROOM</small><h1>管理台</h1><p>查看玩家在线情况与账号状态。</p></div><button id="refreshButton" type="button">刷新数据 ↻</button></section>
+      <section id="notice" class="notice hidden" role="status"></section>
+      <section id="loginRequired" class="login-required hidden"><h2>需要管理员登录</h2><p>请先在游戏页面登录管理员账号，再打开管理端。</p><a href="/">返回登录</a></section>
+      <div id="dashboard">
+        <section class="stats"><article><small>当前在线</small><strong id="onlineCount">0</strong><span>玩家连接数</span></article><article><small>账号总数</small><strong id="totalCount">0</strong><span>已注册玩家</span></article><article><small>可用账号</small><strong id="activeCount">0</strong><span>未停用</span></article></section>
+        <section class="panel"><div class="panel-heading"><div><h2>用户管理</h2><p>最多显示最近 100 个账号，可按昵称筛选或停用账号。</p></div><form id="searchForm"><input id="searchInput" type="search" maxlength="80" placeholder="搜索昵称" /><button type="submit">搜索</button></form></div>
+          <div class="table-wrap"><table><thead><tr><th>昵称</th><th>角色</th><th>状态</th><th>创建时间</th><th>最近登录</th><th>操作</th></tr></thead><tbody id="usersBody"></tbody></table></div>
+          <p id="emptyState" class="empty hidden">没有找到用户。</p>
+        </section>
+      </div>
+      <footer>账号密码经过安全哈希保存，管理端不会显示或读取密码。</footer>
+    </main>
+  </body>
+</html>

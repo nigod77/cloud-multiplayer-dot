@@ -163,6 +163,8 @@ let lastSentAt = 0;
 let worldSeconds = 6 * 3600;
 let currentEvent = null;
 let eventTimer;
+let authMode = 'login';
+let authenticatedUser = null;
 let lastStepAt = performance.now();
 const velocity = new THREE.Vector3();
 const direction = new THREE.Vector3();
@@ -250,7 +252,7 @@ function connect() {
   });
   socket.addEventListener('close', () => {
     $('#connectionDot').classList.remove('online'); $('#connectionText').textContent = '连接中断 · 重连中';
-    setTimeout(connect, 1800);
+    if (authenticatedUser) setTimeout(() => { if (authenticatedUser) connect(); }, 1800);
   });
 }
 
@@ -281,12 +283,70 @@ function updateMovement(delta) {
 $('#startButton').addEventListener('click', () => controls.lock());
 controls.addEventListener('lock', () => $('#startScreen').classList.add('hidden'));
 controls.addEventListener('unlock', () => $('#startScreen').classList.remove('hidden'));
+function updateAuthMode() {
+  const registering = authMode === 'register';
+  $('#authTitle').textContent = registering ? '创建校园档案' : '同学，欢迎回来';
+  $('#confirmField').classList.toggle('hidden', !registering);
+  $('#authForm [name="confirmPassword"]').required = registering;
+  $('#authForm [name="password"]').autocomplete = registering ? 'new-password' : 'current-password';
+  $('#authSubmit').textContent = registering ? '注册并进入' : '登录游戏';
+  $('#switchPrompt').textContent = registering ? '已经有账号？' : '还没有账号？';
+  $('#switchMode').textContent = registering ? '返回登录' : '立即注册';
+  $('#authError').textContent = '';
+}
+$('#switchMode').addEventListener('click', () => { authMode = authMode === 'login' ? 'register' : 'login'; updateAuthMode(); });
+$('#authForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = new FormData(event.currentTarget);
+  const payload = { nickname: form.get('nickname'), password: form.get('password') };
+  if (authMode === 'register') payload.confirmPassword = form.get('confirmPassword');
+  const button = $('#authSubmit'); button.disabled = true; button.textContent = '正在验证…'; $('#authError').textContent = '';
+  try {
+    const response = await fetch(`/api/auth/${authMode}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || '暂时无法登录。');
+    enterAuthenticatedGame(result.user);
+  } catch (error) { $('#authError').textContent = error.message; }
+  finally { button.disabled = false; updateAuthMode(); }
+});
+function enterAuthenticatedGame(user) {
+  authenticatedUser = user;
+  $('#authScreen').classList.add('hidden');
+  $('#logoutButton').classList.remove('hidden');
+  $('#accountMenu').replaceChildren();
+  const label = document.createElement('span'); label.className = 'account-name'; label.textContent = user.nickname;
+  $('#accountMenu').append(label);
+  if (user.role === 'admin') {
+    const link = document.createElement('a'); link.href = '/admin.html'; link.target = '_blank'; link.rel = 'noopener'; link.textContent = '管理端'; $('#accountMenu').append(link);
+  }
+  $('#connectionText').textContent = '正在进入校园';
+  if (!socket || socket.readyState === WebSocket.CLOSED) connect();
+  $('#startScreen').classList.remove('hidden');
+}
+$('#logoutButton').addEventListener('click', async () => {
+  authenticatedUser = null;
+  if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, 'logout');
+  await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+  $('#logoutButton').classList.add('hidden');
+  $('#accountMenu').replaceChildren();
+  $('#startScreen').classList.add('hidden');
+  $('#authScreen').classList.remove('hidden');
+  $('#connectionText').textContent = '等待登录';
+});
+async function checkSession() {
+  try {
+    const response = await fetch('/api/me', { cache: 'no-store' });
+    const result = await response.json();
+    if (result.user) enterAuthenticatedGame(result.user);
+    else $('#authScreen').classList.remove('hidden');
+  } catch { $('#authError').textContent = '无法连接服务器，请刷新后重试。'; }
+}
 window.addEventListener('keydown', (event) => { const key = event.key.toLowerCase(); if (['w', 'a', 's', 'd', ' '].includes(key)) event.preventDefault(); keys.add(key); });
 window.addEventListener('keyup', (event) => keys.delete(event.key.toLowerCase()));
 window.addEventListener('blur', () => keys.clear());
 window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
-connect();
+checkSession();
 function animate(now) {
   requestAnimationFrame(animate);
   const delta = Math.min((now - lastStepAt) / 1000, 0.05); lastStepAt = now;
