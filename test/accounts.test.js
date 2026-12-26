@@ -30,3 +30,9 @@ test('session cookies are HttpOnly and token values are stored as hashes', () =>
   assert.equal(accounts.tokenHash(token).length, 64);
   assert.notEqual(accounts.tokenHash(token), token);
 });
+
+test('public user profiles include the saved character appearance when available', () => {
+  const user = { id: '7', nickname: '学生', role: 'player', created_at: new Date(0), disabled: false, character_appearance: { top: 'hoodie' } };
+  assert.deepEqual(accounts.publicUser(user).avatar, { top: 'hoodie' });
+  assert.equal(accounts.publicUser({ ...user, character_appearance: null }).avatar, null);
+});

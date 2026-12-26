@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { PointerLockControls } from '/vendor/PointerLockControls.js';
+import { createCampus } from '/campus-scene.js';
+import { DEFAULT_AVATAR, applyCharacterHit as resolveCharacterHit, calculateCharacterStats, normalizeAvatar, updateStamina } from '/character-state.mjs';
+import { createCharacterEntity, updateCharacterAppearance } from '/character-entity.mjs';
+import { createNpcState, setNpcMode, stepNpcPatrol } from '/npc-state.mjs';
 
 const $ = (selector) => document.querySelector(selector);
 const scene = new THREE.Scene();
@@ -7,12 +11,12 @@ scene.background = new THREE.Color('#9bb9c4');
 scene.fog = new THREE.FogExp2('#9bb9c4', 0.012);
 
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 260);
-camera.position.set(-9, 1.7, 19);
+camera.position.set(0, 1.7, 190);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
@@ -25,8 +29,10 @@ const sun = new THREE.DirectionalLight('#fff0ce', 2.4);
 sun.position.set(-36, 48, 25);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
-sun.shadow.camera.left = -70; sun.shadow.camera.right = 70;
-sun.shadow.camera.top = 70; sun.shadow.camera.bottom = -70;
+sun.shadow.camera.left = -250; sun.shadow.camera.right = 250;
+sun.shadow.camera.top = 250; sun.shadow.camera.bottom = -250;
+sun.shadow.camera.far = 600;
+sun.shadow.camera.updateProjectionMatrix();
 scene.add(sun);
 const moon = new THREE.DirectionalLight('#94aadd', 0.18);
 moon.position.set(22, 30, -30);
@@ -49,23 +55,23 @@ const materials = {
   line: new THREE.MeshStandardMaterial({ color: '#ece5ce', roughness: 1 }),
   lamp: new THREE.MeshStandardMaterial({ color: '#f4cb7b', emissive: '#d88c32', emissiveIntensity: 0.8 })
 };
-const colliders = [];
-const classroomWindows = [];
+const campus = createCampus(THREE, scene, materials);
+const colliders = campus.colliders;
+const classroomWindows = campus.windows;
 const remotePlayers = new Map();
-const avatarSlots = ['hat', 'top', 'pants', 'shoes', 'hand'];
-const avatarChoices = {
-  hat: ['none', 'cap', 'bucket'], top: ['uniform', 'hoodie', 'coat'], pants: ['uniform', 'jeans', 'cargo'],
-  shoes: ['sneakers', 'boots', 'quiet'], hand: ['none', 'flashlight', 'bat', 'book']
-};
+const avatarSlots = Object.keys(DEFAULT_AVATAR);
 const avatarLabels = { hat: { none: '不戴帽', cap: '棒球帽', bucket: '渔夫帽' }, top: { uniform: '校园制服', hoodie: '连帽卫衣', coat: '防雨外套' }, pants: { uniform: '制服长裤', jeans: '牛仔裤', cargo: '工装裤' }, shoes: { sneakers: '运动鞋', boots: '短靴', quiet: '软底鞋' }, hand: { none: '空手', flashlight: '手电筒', bat: '球棒', book: '旧笔记本' } };
 const avatarColors = { uniform: '#718b79', hoodie: '#9a6553', coat: '#526d88', jeans: '#415d82', cargo: '#6b7650', sneakers: '#d8d4c8', boots: '#57483d', quiet: '#8b7566' };
-let avatar = { hat: 'none', top: 'uniform', pants: 'uniform', shoes: 'sneakers', hand: 'none' };
-let stamina = 100;
+let avatar = { ...DEFAULT_AVATAR };
+const playerCharacter = createCharacterEntity({ id: 'local-player', name: '玩家', role: 'player', avatar });
 let lastStaminaAt = performance.now();
 let verticalVelocity = 0;
 let jumpHeight = 0;
 let stepPhase = 0;
 let movingAmount = 0;
+const hitReaction = { strength: 0, roll: 0, pitch: 0, x: 0, y: 0 };
+let appliedShakeRoll = 0;
+let appliedShakePitch = 0;
 const firstPerson = new THREE.Group();
 const firstPersonParts = {};
 camera.add(firstPerson);
@@ -80,97 +86,36 @@ function box(x, y, z, sx, sy, sz, material, options = {}) {
   return mesh;
 }
 
-function labelTexture(lines) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024; canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#f4f0df'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = '#84483d'; ctx.lineWidth = 12; ctx.strokeRect(10, 10, 1004, 236);
-  ctx.fillStyle = '#70473c'; ctx.font = 'bold 90px serif'; ctx.textAlign = 'center';
-  ctx.fillText(lines, 512, 164);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshStandardMaterial({ map: texture, roughness: 0.9 });
-}
-
-function makeSchoolBlock(x, z, width, depth, floors, title, facing = 1) {
-  const height = floors * 4.2;
-  box(x, height / 2, z, width, height, depth, materials.wall, { solid: true });
-  box(x, 0.22, z + facing * (depth / 2 + 0.12), width + 0.4, 0.44, 0.3, materials.trim);
-  box(x, height + 0.15, z, width + 1.2, 0.4, depth + 1, materials.roof);
-  const frontZ = z + facing * (depth / 2 + 0.03);
-  const cols = Math.floor(width / 3.4);
-  for (let floor = 0; floor < floors; floor++) {
-    for (let col = 0; col < cols; col++) {
-      const wx = x - width / 2 + 1.8 + col * (width - 3.6) / Math.max(1, cols - 1);
-      if (Math.abs(wx - x) < 1.9 && floor === 0) continue;
-      const paneMaterial = materials.window.clone();
-      const window = box(wx, 2.1 + floor * 4.2, frontZ, 1.35, 1.9, 0.12, paneMaterial, { castShadow: false });
-      classroomWindows.push(window.material);
-      box(wx, 2.1 + floor * 4.2, frontZ + facing * 0.08, 0.08, 2.05, 0.09, materials.wall, { castShadow: false });
-    }
-  }
-  const signMaterial = labelTexture(title);
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(width - 4, 20), 4.8), signMaterial);
-  sign.position.set(x, height - 2.7, frontZ + facing * 0.09);
-  if (facing < 0) sign.rotation.y = Math.PI;
-  scene.add(sign);
-}
-
-// Courtyard and walking paths.
-box(0, -0.18, 18, 100, 0.35, 100, materials.grass, { castShadow: false });
-box(0, 0.01, 17, 16, 0.08, 68, materials.concrete, { castShadow: false });
-box(0, 0.015, -2, 78, 0.09, 11, materials.concrete, { castShadow: false });
-box(-30, 0.015, 21, 12, 0.09, 30, materials.concrete, { castShadow: false });
-box(30, 0.015, 21, 12, 0.09, 30, materials.concrete, { castShadow: false });
-
-// Main teaching buildings.
-makeSchoolBlock(-23, -13, 27, 10, 3, '教学楼 · 西');
-makeSchoolBlock(23, -13, 27, 10, 3, '教学楼 · 东');
-makeSchoolBlock(0, 46, 38, 8, 2, '图书馆');
-makeSchoolBlock(0, -31, 25, 7, 1, '校史室', -1);
-
-// Gate and school name plaque.
-box(-18, 2.4, 55, 1, 4.8, 1, materials.trim);
-box(18, 2.4, 55, 1, 4.8, 1, materials.trim);
-box(0, 4.7, 55, 37, 0.8, 1.2, materials.trim);
-const gateText = new THREE.Mesh(new THREE.PlaneGeometry(23, 2.7), labelTexture('曲 江 中 学'));
-gateText.position.set(0, 4.7, 55.66); scene.add(gateText);
-
-// Basketball court and worn painted markings.
-box(0, 0.04, 22, 23, 0.08, 16, new THREE.MeshStandardMaterial({ color: '#936f5c', roughness: 1 }), { castShadow: false });
-for (const x of [-11, 11]) {
-  box(x, 2.3, 22, 0.15, 4.6, 0.15, materials.line);
-  box(x, 4.5, 22, 1.6, 0.12, 1.1, materials.line);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.055, 6, 16), new THREE.MeshStandardMaterial({ color: '#b64e38' }));
-  ring.position.set(x, 3.7, 20.9); ring.rotation.x = Math.PI / 2; scene.add(ring);
-}
-for (const z of [15, 29]) box(0, 0.1, z, 23, 0.05, 0.12, materials.line, { castShadow: false });
-
-// Trees, lamps and low perimeter fence.
-function makeTree(x, z, scale = 1) {
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24 * scale, 0.34 * scale, 2.4 * scale, 6), materials.bark);
-  trunk.position.set(x, 1.2 * scale, z); trunk.castShadow = true; scene.add(trunk);
-  for (let i = 0; i < 3; i++) {
-    const crown = new THREE.Mesh(new THREE.ConeGeometry((2.4 - i * 0.35) * scale, 3.6 * scale, 7), materials.tree);
-    crown.position.set(x, (3.3 + i * 1.65) * scale, z); crown.castShadow = true; scene.add(crown);
-  }
-}
-for (const [x, z, s] of [[-39, -24, 1], [-34, -18, .8], [39, -24, 1], [34, -17, .8], [-39, 9, .9], [39, 10, .9], [-40, 34, 1], [40, 35, 1], [-34, 47, .8], [35, 48, .8], [-11, 41, .8], [11, 41, .8]]) makeTree(x, z, s);
-for (const [x, z] of [[-8, 2], [8, 2], [-8, 35], [8, 35], [-27, 3], [27, 3]]) {
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 4.2, 7), materials.bark);
-  post.position.set(x, 2.1, z); scene.add(post);
-  const glow = new THREE.PointLight('#ffd58b', 0, 11, 2); glow.position.set(x, 4.3, z); scene.add(glow);
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.23, 8, 6), materials.lamp); cap.position.copy(glow.position); scene.add(cap);
-  post.userData.glow = glow;
-  classroomWindows.push(glow);
-}
-
 const ghost = new THREE.Group();
 const ghostBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.48, 1.1, 3, 6), new THREE.MeshStandardMaterial({ color: '#d4d5cf', transparent: true, opacity: 0.76, roughness: 0.8 }));
 ghostBody.position.y = 1.15; ghost.add(ghostBody);
 const ghostHead = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 7), ghostBody.material); ghostHead.position.y = 2.15; ghost.add(ghostHead);
 ghost.position.set(0, 0, 32); ghost.visible = false; scene.add(ghost);
+
+const teacherNpc = createNpcState({
+  id: 'teacher-night-patrol', name: '值夜老师', kind: 'teacher-monster',
+  avatar: { hat: 'none', top: 'coat', pants: 'uniform', shoes: 'boots', hand: 'none' },
+  position: { x: -34, z: 92 },
+  patrolRoute: [{ x: -34, z: 92 }, { x: 34, z: 92 }, { x: 34, z: 75 }, { x: -34, z: 75 }]
+});
+teacherNpc.routeIndex = 1;
+const teacherModel = new THREE.Group();
+const teacherBodyMaterial = new THREE.MeshStandardMaterial({ color: '#394550', roughness: 0.95 });
+const teacherHeadMaterial = new THREE.MeshStandardMaterial({ color: '#a88c76', roughness: 1 });
+const teacherParts = { arms: [], legs: [] };
+const teacherBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 0.6, 3, 6), teacherBodyMaterial); teacherBody.position.y = 1.13; teacherModel.add(teacherBody);
+const teacherHead = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 6), teacherHeadMaterial); teacherHead.position.y = 1.88; teacherModel.add(teacherHead);
+for (const sign of [-1, 1]) {
+  const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.5, 3, 6), teacherBodyMaterial); arm.position.set(sign * 0.4, 1.03, 0); teacherModel.add(arm); teacherParts.arms.push(arm);
+  const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.52, 3, 6), new THREE.MeshStandardMaterial({ color: '#292d35' })); leg.position.set(sign * 0.2, 0.42, 0); teacherModel.add(leg); teacherParts.legs.push(leg);
+}
+const teacherLabelCanvas = document.createElement('canvas'); teacherLabelCanvas.width = 512; teacherLabelCanvas.height = 128;
+const teacherLabelContext = teacherLabelCanvas.getContext('2d'); teacherLabelContext.fillStyle = '#111827dc'; teacherLabelContext.roundRect(10, 10, 492, 108, 20); teacherLabelContext.fill();
+teacherLabelContext.fillStyle = '#e3d4ac'; teacherLabelContext.font = 'bold 46px sans-serif'; teacherLabelContext.textAlign = 'center'; teacherLabelContext.fillText(teacherNpc.name, 256, 80);
+const teacherLabel = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(teacherLabelCanvas), transparent: true }));
+teacherLabel.position.y = 2.55; teacherLabel.scale.set(2.5, 0.62, 1); teacherModel.add(teacherLabel);
+teacherModel.position.set(teacherNpc.position.x, 0, teacherNpc.position.z); teacherModel.visible = false; scene.add(teacherModel);
+let teacherStepPhase = 0;
 
 const keys = new Set();
 let selfId = null;
@@ -182,6 +127,7 @@ let currentEvent = null;
 let eventTimer;
 let authMode = 'login';
 let authenticatedUser = null;
+let firstCharacterSetup = false;
 let lastStepAt = performance.now();
 const velocity = new THREE.Vector3();
 const direction = new THREE.Vector3();
@@ -204,6 +150,9 @@ function showEvent(event) {
 }
 function updateClock(seconds) {
   worldSeconds = seconds;
+  const teacherActive = seconds >= 20 * 3600 || seconds < 5 * 3600;
+  setNpcMode(teacherNpc, teacherActive ? 'patrol' : 'inactive');
+  teacherModel.visible = teacherActive;
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
   $('#clock').textContent = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
@@ -224,8 +173,19 @@ function updateClock(seconds) {
   scene.fog.density = 0.009 + (1 - daylight) * 0.009;
   classroomWindows.forEach((item, index) => {
     if (item.isLight) item.intensity = daylight < 0.28 ? 2.1 : 0;
-    else if (item.isMesh && item.material === materials.window) item.material.emissive.set(daylight < 0.3 && index % 5 === 0 ? '#7e562d' : '#090f12');
+    else if (item.isMaterial) item.emissive.set(daylight < 0.3 && index % 5 === 0 ? '#7e562d' : '#090f12');
   });
+}
+
+function updateTeacherNpc(delta) {
+  if (teacherNpc.mode !== 'patrol') return;
+  stepNpcPatrol(teacherNpc, delta, 1.25);
+  teacherModel.position.set(teacherNpc.position.x, 0, teacherNpc.position.z);
+  teacherModel.rotation.y = teacherNpc.yaw;
+  teacherStepPhase += delta * 4.2;
+  const swing = Math.sin(teacherStepPhase) * 0.32;
+  teacherParts.legs.forEach((leg, index) => { leg.rotation.x = index ? swing : -swing; });
+  teacherParts.arms.forEach((arm, index) => { arm.rotation.x = index ? -swing * 0.7 : swing * 0.7; });
 }
 
 function makeRemote(player) {
@@ -310,7 +270,7 @@ function connect() {
 }
 
 function isBlocked(x, z) {
-  if (x < -43 || x > 43 || z < -37 || z > 57) return true;
+  if (x < campus.bounds.minX + 1 || x > campus.bounds.maxX - 1 || z < campus.bounds.minZ + 1 || z > campus.bounds.maxZ - 1) return true;
   return colliders.some((r) => x > r.minX - 0.65 && x < r.maxX + 0.65 && z > r.minZ - 0.65 && z < r.maxZ + 0.65);
 }
 function updateMovement(delta) {
@@ -326,10 +286,10 @@ function updateMovement(delta) {
   if (!controls.isLocked) { movingAmount *= 0.85; animateFirstPerson(delta, crouching); return; }
   const stats = getAvatarStats();
   const now = performance.now();
-  const sprinting = keys.has('shift') && stamina > 0 && !crouching;
+  const sprinting = keys.has('shift') && playerCharacter.stamina > 0 && !crouching;
   const elapsed = Math.max(0, now - lastStaminaAt) / 1000; lastStaminaAt = now;
-  stamina = THREE.MathUtils.clamp(stamina + (sprinting ? -18 : 11) * elapsed, 0, 100);
-  $('#staminaFill').style.width = `${stamina}%`;
+  updateStamina(playerCharacter, elapsed, sprinting);
+  renderVitals();
   const speed = (crouching ? 1.8 : sprinting ? 8.4 : 4.2) * stats.speed / 100;
   direction.set(Number(keys.has('d')) - Number(keys.has('a')), 0, Number(keys.has('s')) - Number(keys.has('w'))).normalize();
   movingAmount += ((direction.lengthSq() ? (sprinting ? 1 : crouching ? 0.38 : 0.65) : 0) - movingAmount) * Math.min(1, delta * 9);
@@ -352,9 +312,16 @@ function updateMovement(delta) {
 function animateFirstPerson(delta, crouching, sprinting = false) {
   const swing = Math.sin(stepPhase) * movingAmount;
   const crouchDrop = crouching ? 0.13 : 0;
-  firstPerson.position.y += (-crouchDrop - firstPerson.position.y) * Math.min(1, delta * 10);
-  firstPerson.position.x = Math.sin(stepPhase * 0.5) * movingAmount * 0.025;
+  hitReaction.strength = Math.max(0, hitReaction.strength - delta * 1.65);
+  const shake = hitReaction.strength;
+  firstPerson.position.y += (-crouchDrop + hitReaction.y * shake - firstPerson.position.y) * Math.min(1, delta * 10);
+  firstPerson.position.x = Math.sin(stepPhase * 0.5) * movingAmount * 0.025 + hitReaction.x * shake;
   firstPerson.position.z = Math.abs(Math.cos(stepPhase)) * movingAmount * (sprinting ? 0.045 : 0.025);
+  const nextShakeRoll = hitReaction.roll * shake;
+  const nextShakePitch = hitReaction.pitch * shake;
+  camera.rotation.z += nextShakeRoll - appliedShakeRoll;
+  camera.rotation.x += nextShakePitch - appliedShakePitch;
+  appliedShakeRoll = nextShakeRoll; appliedShakePitch = nextShakePitch;
   firstPersonParts.leftArm.rotation.x = swing * 0.68 + (sprinting ? -0.12 : 0);
   firstPersonParts.rightArm.rotation.x = -swing * 0.68 + (sprinting ? -0.12 : 0);
   firstPersonParts.leftLeg.rotation.x = -swing * 0.48;
@@ -393,6 +360,10 @@ $('#authForm').addEventListener('submit', async (event) => {
 });
 function enterAuthenticatedGame(user) {
   authenticatedUser = user;
+  firstCharacterSetup = !user.avatar;
+  avatar = normalizeAvatar(user.avatar || DEFAULT_AVATAR);
+  updateCharacterAppearance(playerCharacter, avatar);
+  renderCharacter();
   $('#authScreen').classList.add('hidden');
   $('#logoutButton').classList.remove('hidden');
   $('#accountMenu').replaceChildren();
@@ -402,15 +373,21 @@ function enterAuthenticatedGame(user) {
     const link = document.createElement('a'); link.href = '/admin.html'; link.target = '_blank'; link.rel = 'noopener'; link.textContent = '管理端'; $('#accountMenu').append(link);
   }
   $('#connectionText').textContent = '正在进入校园';
-  if (!socket || socket.readyState === WebSocket.CLOSED) connect();
   $('#startScreen').classList.remove('hidden');
+  if (firstCharacterSetup) {
+    $('#characterTitle').textContent = '创建个人形象';
+    $('#characterHint').textContent = '第一次进入校园，请先选择并保存角色形象。';
+    $('#saveCharacter').textContent = '保存形象';
+    $('#closeCharacter').classList.add('hidden');
+    $('#characterScreen').classList.remove('hidden');
+  } else {
+    $('#characterTitle').textContent = '角色外观与属性';
+    $('#saveCharacter').textContent = '保存角色';
+    $('#closeCharacter').classList.remove('hidden');
+    if (!socket || socket.readyState === WebSocket.CLOSED) connect();
+  }
 }
 
-function normalizeAvatar(value) {
-  const safe = {};
-  for (const slot of avatarSlots) safe[slot] = avatarChoices[slot].includes(value?.[slot]) ? value[slot] : ({ hat: 'none', top: 'uniform', pants: 'uniform', shoes: 'sneakers', hand: 'none' })[slot];
-  return safe;
-}
 function makeFirstPersonCharacter() {
   const skin = new THREE.MeshStandardMaterial({ color: '#d4af8d', roughness: 0.9 });
   const sleeve = new THREE.MeshStandardMaterial({ color: avatarColors[avatar.top] || '#718b79', roughness: 0.95 });
@@ -435,21 +412,31 @@ function makeFirstPersonCharacter() {
 }
 makeFirstPersonCharacter();
 function getAvatarStats() {
-  const stats = { speed: 100, stamina: 100, attack: 10, defense: 10, stealth: 30, carry: 20, perception: 40 };
-  if (avatar.top === 'coat') { stats.speed -= 5; stats.defense += 12; }
-  if (avatar.top === 'hoodie') { stats.stealth += 8; }
-  if (avatar.pants === 'cargo') stats.carry += 15;
-  if (avatar.shoes === 'boots') { stats.speed -= 8; stats.defense += 5; }
-  if (avatar.shoes === 'quiet') { stats.stealth += 18; stats.speed -= 3; }
-  if (avatar.hand === 'bat') { stats.attack += 25; stats.speed -= 4; stats.carry -= 2; }
-  if (avatar.hand === 'flashlight') stats.perception += 15;
-  if (avatar.hand === 'book') { stats.perception += 10; stats.carry -= 1; }
-  if (avatar.hat === 'bucket') stats.stealth += 3;
-  return stats;
+  playerCharacter.stats = calculateCharacterStats(avatar);
+  return playerCharacter.stats;
+}
+function renderVitals() {
+  const healthPercent = playerCharacter.maxHealth ? playerCharacter.health / playerCharacter.maxHealth * 100 : 0;
+  const staminaPercent = playerCharacter.maxStamina ? playerCharacter.stamina / playerCharacter.maxStamina * 100 : 0;
+  $('#healthFill').style.width = `${healthPercent}%`;
+  $('#staminaFill').style.width = `${staminaPercent}%`;
+  $('#healthValue').textContent = `${Math.ceil(playerCharacter.health)} / ${playerCharacter.maxHealth}`;
+  $('#staminaValue').textContent = `${Math.ceil(playerCharacter.stamina)} / ${playerCharacter.maxStamina}`;
+}
+function playCharacterHit(amount, direction = 'front') {
+  const result = resolveCharacterHit(playerCharacter, getAvatarStats(), amount, direction);
+  if (!result.impulse) return result;
+  const directional = { front: [0, -0.45, 0.025], back: [0, 0.32, -0.02], left: [1, -0.15, 0.08], right: [-1, -0.15, -0.08] }[result.direction];
+  hitReaction.x = directional[0]; hitReaction.y = directional[1]; hitReaction.roll = directional[2];
+  hitReaction.pitch = result.direction === 'back' ? 0.06 : -0.11;
+  hitReaction.strength = result.impulse;
+  renderVitals();
+  return { ...result, staggerResistance: getAvatarStats().staggerResistance };
 }
 function renderCharacter() {
+  updateCharacterAppearance(playerCharacter, avatar);
   const stats = getAvatarStats();
-  const rows = [['speed', '移动速度'], ['stamina', '耐力'], ['attack', '攻击力'], ['defense', '防御'], ['stealth', '潜行'], ['carry', '负重'], ['perception', '观察力']];
+  const rows = [['health', '生命上限'], ['speed', '移动速度'], ['stamina', '体力上限'], ['attack', '攻击力'], ['defense', '防御'], ['staggerResistance', '抗受击'], ['stealth', '潜行'], ['carry', '负重'], ['perception', '观察力']];
   $('#characterStats').innerHTML = rows.map(([key, name]) => `<div class="stat-row"><span>${name}</span><div class="stat-track"><i style="width:${Math.min(100, stats[key])}%"></i></div><b>${stats[key]}</b></div>`).join('');
   $('#avatarPreview').dataset.top = avatar.top; $('#avatarPreview').dataset.pants = avatar.pants; $('#avatarPreview').dataset.shoes = avatar.shoes; $('#avatarPreview').dataset.hat = avatar.hat; $('#avatarPreview').dataset.hand = avatar.hand;
   $('#previewLabel').textContent = `${avatarLabels.top[avatar.top]} · ${avatarLabels.hand[avatar.hand]}`;
@@ -458,13 +445,29 @@ function renderCharacter() {
 for (const slot of avatarSlots) $(`#${slot}Select`).value = avatar[slot];
 for (const slot of avatarSlots) $(`#${slot}Select`).addEventListener('change', (event) => { avatar[slot] = event.target.value; renderCharacter(); });
 $('#characterButton').addEventListener('click', () => { $('#characterScreen').classList.remove('hidden'); renderCharacter(); });
-$('#closeCharacter').addEventListener('click', () => $('#characterScreen').classList.add('hidden'));
-$('#saveCharacter').addEventListener('click', () => {
-  try { localStorage.setItem('qujiang-character-v1', JSON.stringify(avatar)); } catch {}
-  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'appearance', avatar }));
-  $('#characterHint').textContent = '角色已保存；外观同步到当前房间。';
+$('#closeCharacter').addEventListener('click', () => { if (!firstCharacterSetup) $('#characterScreen').classList.add('hidden'); });
+$('#saveCharacter').addEventListener('click', async () => {
+  const button = $('#saveCharacter');
+  button.disabled = true;
+  $('#characterHint').textContent = '正在保存角色形象…';
+  try {
+    const response = await fetch('/api/me/avatar', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ avatar }) });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || '角色形象保存失败。');
+    authenticatedUser = result.user;
+    avatar = normalizeAvatar(result.user.avatar);
+    updateCharacterAppearance(playerCharacter, avatar);
+    renderCharacter();
+    firstCharacterSetup = false;
+    $('#characterTitle').textContent = '角色外观与属性';
+    $('#closeCharacter').classList.remove('hidden');
+    $('#characterScreen').classList.add('hidden');
+    $('#characterHint').textContent = '角色形象已保存到账号。';
+    if (!socket || socket.readyState === WebSocket.CLOSED) connect();
+    $('#startButton').innerHTML = '进入校园 <span>→</span>';
+  } catch (error) { $('#characterHint').textContent = error.message; }
+  finally { button.disabled = false; }
 });
-try { avatar = normalizeAvatar(JSON.parse(localStorage.getItem('qujiang-character-v1') || '{}')); } catch { avatar = normalizeAvatar({}); }
 renderCharacter();
 $('#logoutButton').addEventListener('click', async () => {
   authenticatedUser = null;
@@ -494,6 +497,7 @@ function animate(now) {
   requestAnimationFrame(animate);
   const delta = Math.min((now - lastStepAt) / 1000, 0.05); lastStepAt = now;
   updateMovement(delta);
+  updateTeacherNpc(delta);
   if (ghost.visible) ghost.position.x = Math.sin(now / 1800) * 2.4;
   renderer.render(scene, camera);
 }

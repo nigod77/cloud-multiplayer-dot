@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const { Pool } = require('pg');
 const { WebSocketServer, WebSocket } = require('ws');
 const accounts = require('./server/accounts');
+const campus = require('./public/campus-layout.json');
 
 const PORT = Number(process.env.PORT) || 3000;
 const publicDir = path.join(__dirname, 'public');
@@ -15,6 +16,10 @@ const players = new Map();
 const rateLimits = new Map();
 const DAY_SPEED = 60;
 const DAY_SECONDS = 24 * 60 * 60;
+const AVATAR_OPTIONS = {
+  hat: ['none', 'cap', 'bucket'], top: ['uniform', 'hoodie', 'coat'], pants: ['uniform', 'jeans', 'cargo'],
+  shoes: ['sneakers', 'boots', 'quiet'], hand: ['none', 'flashlight', 'bat', 'book']
+};
 const events = [
   { minute: 7 * 60 + 20, title: '早读铃响了', description: '教学楼的灯一盏盏亮起，走廊里传来模糊的读书声。', kind: 'morning' },
   { minute: 12 * 60, title: '午间广播', description: '操场广播响起一段断续的通知，声音停在了最后一句。', kind: 'noon' },
@@ -43,14 +48,10 @@ function snapshot() {
   return [...players.values()].map(({ id, x, z, yaw, color, name, avatar }) => ({ id, x, z, yaw, color, name, avatar }));
 }
 
-const avatarOptions = {
-  hat: ['none', 'cap', 'bucket'], top: ['uniform', 'hoodie', 'coat'], pants: ['uniform', 'jeans', 'cargo'],
-  shoes: ['sneakers', 'boots', 'quiet'], hand: ['none', 'flashlight', 'bat', 'book']
-};
 function validateAvatar(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   const avatar = {};
-  for (const [slot, options] of Object.entries(avatarOptions)) {
+  for (const [slot, options] of Object.entries(AVATAR_OPTIONS)) {
     if (!options.includes(input[slot])) return null;
     avatar[slot] = input[slot];
   }
@@ -107,7 +108,7 @@ function requireTls(req) {
 
 function contentType(filePath) {
   return {
-    '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+    '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
     '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
     '.ico': 'image/x-icon'
   }[path.extname(filePath)] || 'application/octet-stream';
@@ -161,6 +162,21 @@ async function handleApi(req, res, pathname) {
   if (pathname === '/api/me' && req.method === 'GET') {
     const user = await sessionUser(req);
     return json(res, 200, { user: user ? accounts.publicUser(user) : null });
+  }
+
+  if (pathname === '/api/me/avatar' && req.method === 'PUT') {
+    const user = await sessionUser(req);
+    if (!user) return json(res, 401, { error: '请先登录。' });
+    const input = await readJson(req);
+    const avatar = validateAvatar(input.avatar);
+    if (!avatar) return json(res, 400, { error: '角色形象选择无效，请重新选择。' });
+    const result = await pool.query(
+      'UPDATE users SET character_appearance = $1::jsonb, updated_at = now() WHERE id = $2 RETURNING id, nickname, role, created_at, disabled, character_appearance',
+      [JSON.stringify(avatar), user.id]
+    );
+    for (const player of players.values()) if (player.userId === String(user.id)) player.avatar = avatar;
+    broadcast({ type: 'players', players: snapshot() });
+    return json(res, 200, { user: accounts.publicUser(result.rows[0]) });
   }
 
   if (pathname.startsWith('/api/admin/')) {
@@ -238,7 +254,7 @@ server.on('upgrade', async (req, socket, head) => {
 wss.on('connection', (socket, _request, user) => {
   const id = crypto.randomUUID();
   const index = players.size;
-  const player = { id, userId: String(user.id), x: -9 + (index % 4) * 3, z: 19 + Math.floor(index / 4) * 3, yaw: 0, avatar: { hat: 'none', top: 'uniform', pants: 'uniform', shoes: 'sneakers', hand: 'none' },
+  const player = { id, userId: String(user.id), x: campus.spawn.x + ((index % 5) - 2) * 2.5, z: campus.spawn.z + Math.floor(index / 5) * 2.5, yaw: campus.spawn.yaw, avatar: validateAvatar(user.character_appearance) || { hat: 'none', top: 'uniform', pants: 'uniform', shoes: 'sneakers', hand: 'none' },
     color: ['#f1c27d', '#b5d8ff', '#e7b4ef', '#c4e6ad'][index % 4], name: user.nickname };
   players.set(id, player);
   socket.playerId = id;
@@ -259,7 +275,7 @@ wss.on('connection', (socket, _request, user) => {
     if (message.type !== 'move') return;
     const x = Number(message.x); const z = Number(message.z); const yaw = Number(message.yaw);
     if (![x, z, yaw].every(Number.isFinite)) return;
-    current.x = Math.max(-42, Math.min(42, x)); current.z = Math.max(-18, Math.min(54, z)); current.yaw = yaw;
+    current.x = Math.max(campus.bounds.minX, Math.min(campus.bounds.maxX, x)); current.z = Math.max(campus.bounds.minZ, Math.min(campus.bounds.maxZ, z)); current.yaw = yaw;
     broadcast({ type: 'players', players: snapshot() });
   });
   socket.on('close', () => { players.delete(id); broadcast({ type: 'players', players: snapshot() }); });

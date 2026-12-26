@@ -30,3 +30,13 @@
 5. 每份 GLB 记录来源照片 ID、制作版本、许可和导出参数；检查模型尺寸、面数、贴图体积、碰撞体和浏览器显示。
 
 如果之后你会上传很多照片，建议分批按“校门 / 教学楼 / 操场 / 室内走廊 / 其他区域”命名或说明。照片可以直接提供场景外观参考，但不会自动生成准确可玩的三维模型；要通过布局测绘、灰盒校对、资产制作和游戏内验证逐步还原。
+
+## 曲江中学第一版参考与地图基准
+
+当前项目指广东省韶关市曲江区马坝镇慧能路 9 号的曲江中学（高中校区），不指曲江初级中学、曲江一中或西安市曲江新区的同名学校。学校公开介绍报告占地 350 亩，并有 400 米标准跑道；这些数据用来校准场景面积和跑道尺度。高德地图曲江中学 POI 为北纬 24.662473、东经 113.590902，地图条目还提供了校门照片。地址与坐标应继续以实地或官方最新地址复核。
+
+本机临时参考图保存在 `assets/source/school/`，该目录已加入 `.gitignore`，不向 Git 发布未经筛选的原始图像或底图。照片包括 `amap-courtyard-2025.jpg`（曲江中学弧形主立面、升旗台、台阶及校训景观）、`school-main-facade-2021.jpg` 和 `sina-campus-2018.jpg`（同一主楼的不同角度）、`sina-campus-second-2018.jpg`（林荫校园）。Esri 卫星影像及范围信息暂存于 `esri-satellite-reference.jpg` 与 `esri-satellite-reference.json`。只把实地照片和航拍画面中可确认的特征纳入游戏模型。
+
+可追溯的公开参考有[高德地图学校 POI](https://ditu.amap.com/place/B02EF0I76E)、[深圳技术大学 2021 年招生走访报道](https://utl.sztu.edu.cn/info/1030/1289.htm)、[韶关校园照片报道（2018）](https://k.sina.cn/article_1322772673_4ed7e8c1001006mw9.html)及[韶关市考试考点提醒](https://www.sg.gov.cn/bmpdlm/rlzyhshbzj/yw/rsrc/content/post_2900172.html)。卫星底图来源为 [Esri World Imagery](https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer)，版权归 Esri、Vantor、Earthstar Geographics 与 GIS User Community。参考照片及地图目前只用于本机制作校对；未获得游戏再发行授权前不打包分发。
+
+共享布局见 `public/campus-layout.json`。坐标采用局部平面格网，1 单位按 1 米设置，校园格网约 480 × 490 米以对齐公开的 350 亩规模。正门位于南侧，朝北进入；门前轴线通往广场和照片确认的弧形教学楼，标准跑道位于西侧，教学楼、宿舍、图书馆、体艺馆和球场围绕主轴展开。布局表逐项标出照片核验与卫星图推测位置。当前场景是可游玩的比例化 blockout，不是建筑测绘级复刻；进一步校正需要有授权的高清总平面图、更多地标测距和校园公共区域的正侧面照片。

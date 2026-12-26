@@ -30,7 +30,7 @@ async function verifyPassword(hash, password) {
 }
 
 function publicUser(user) {
-  return { id: user.id, nickname: user.nickname, role: user.role, createdAt: user.created_at, disabled: user.disabled };
+  return { id: user.id, nickname: user.nickname, role: user.role, createdAt: user.created_at, disabled: user.disabled, avatar: user.character_appearance || null };
 }
 
 function sessionToken() {
@@ -74,7 +74,7 @@ async function findSessionUser(pool, cookieHeader) {
   const token = parseCookies(cookieHeader)[COOKIE_NAME];
   if (!token || token.length > 128) return null;
   const result = await pool.query(
-    `SELECT u.id, u.nickname, u.role, u.created_at, u.disabled
+    `SELECT u.id, u.nickname, u.role, u.created_at, u.disabled, u.character_appearance
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = $1 AND s.expires_at > now() AND u.disabled = false`,
     [tokenHash(token)]
