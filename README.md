@@ -35,4 +35,4 @@
 
 服务器安装 Node.js 后，在项目目录执行 `npm install` 和 `npm start`，并放行 TCP 端口 `3000`。如果使用域名或 HTTPS，建议在 Nginx 等反向代理后转发到 `127.0.0.1:3000`，这样浏览器会自动使用安全的 WebSocket 连接。
 
-注册、登录和会话 Cookie 在生产环境要求 HTTPS。生产服务需要单独的 `DATABASE_URL` 指向 PostgreSQL 游戏专用数据库。数据库迁移命令为 `npm run db:migrate`；管理员通过服务器 SSH 上的 `npm run admin:create` 交互创建，密码输入不回显。不要把数据库地址、密码或 `.env` 加入 Git。
+生产环境可以设置 `REQUIRE_HTTPS=true` 强制注册/登录走 HTTPS；默认兼容 HTTP 部署，但 HTTP 不会加密传输中的密码。生产服务需要单独的 `DATABASE_URL` 指向 PostgreSQL 游戏专用数据库。数据库迁移命令为 `npm run db:migrate`；管理员通过服务器 SSH 上的 `npm run admin:create` 交互创建，密码输入不回显。不要把数据库地址、密码或 `.env` 加入 Git。

@@ -52,6 +52,23 @@ const materials = {
 const colliders = [];
 const classroomWindows = [];
 const remotePlayers = new Map();
+const avatarSlots = ['hat', 'top', 'pants', 'shoes', 'hand'];
+const avatarChoices = {
+  hat: ['none', 'cap', 'bucket'], top: ['uniform', 'hoodie', 'coat'], pants: ['uniform', 'jeans', 'cargo'],
+  shoes: ['sneakers', 'boots', 'quiet'], hand: ['none', 'flashlight', 'bat', 'book']
+};
+const avatarLabels = { hat: { none: '不戴帽', cap: '棒球帽', bucket: '渔夫帽' }, top: { uniform: '校园制服', hoodie: '连帽卫衣', coat: '防雨外套' }, pants: { uniform: '制服长裤', jeans: '牛仔裤', cargo: '工装裤' }, shoes: { sneakers: '运动鞋', boots: '短靴', quiet: '软底鞋' }, hand: { none: '空手', flashlight: '手电筒', bat: '球棒', book: '旧笔记本' } };
+const avatarColors = { uniform: '#718b79', hoodie: '#9a6553', coat: '#526d88', jeans: '#415d82', cargo: '#6b7650', sneakers: '#d8d4c8', boots: '#57483d', quiet: '#8b7566' };
+let avatar = { hat: 'none', top: 'uniform', pants: 'uniform', shoes: 'sneakers', hand: 'none' };
+let stamina = 100;
+let lastStaminaAt = performance.now();
+let verticalVelocity = 0;
+let jumpHeight = 0;
+let stepPhase = 0;
+let movingAmount = 0;
+const firstPerson = new THREE.Group();
+const firstPersonParts = {};
+camera.add(firstPerson);
 
 function box(x, y, z, sx, sy, sz, material, options = {}) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), material);
@@ -213,13 +230,32 @@ function updateClock(seconds) {
 
 function makeRemote(player) {
   const group = new THREE.Group();
-  const color = new THREE.MeshStandardMaterial({ color: player.color, roughness: 0.9 });
+  const look = normalizeAvatar(player.avatar);
+  const color = new THREE.MeshStandardMaterial({ color: avatarColors[look.top] || player.color, roughness: 0.9 });
   const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.55, 3, 6), color); body.position.y = 1.05; group.add(body);
+  const limbMaterial = new THREE.MeshStandardMaterial({ color: avatarColors[look.pants] || '#35414c' });
+  const legs = [];
+  const arms = [];
+  for (const sign of [-1, 1]) {
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.52, 3, 6), limbMaterial); leg.position.set(sign * 0.2, 0.42, 0); group.add(leg); legs.push(leg);
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.5, 3, 6), color); arm.position.set(sign * 0.39, 1.03, 0.02); arm.rotation.z = -sign * 0.12; group.add(arm); arms.push(arm);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.105, 7, 5), new THREE.MeshStandardMaterial({ color: '#d4af8d' })); hand.position.set(sign * 0.4, 0.72, -0.01); group.add(hand);
+  }
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 6), new THREE.MeshStandardMaterial({ color: '#d4af8d', roughness: 0.9 })); head.position.y = 1.82; group.add(head);
+  if (look.hat !== 'none') {
+    const hat = new THREE.Mesh(new THREE.CylinderGeometry(look.hat === 'bucket' ? 0.34 : 0.25, 0.28, 0.16, 8), new THREE.MeshStandardMaterial({ color: look.hat === 'bucket' ? '#b79a66' : '#465c70' }));
+    hat.position.y = 2.08; group.add(hat);
+  }
+  if (look.hand !== 'none') {
+    const item = look.hand === 'flashlight' ? new THREE.CylinderGeometry(0.055, 0.07, 0.42, 6) : new THREE.BoxGeometry(look.hand === 'bat' ? 0.11 : 0.2, look.hand === 'bat' ? 0.75 : 0.3, 0.1);
+    const held = new THREE.Mesh(item, new THREE.MeshStandardMaterial({ color: look.hand === 'flashlight' ? '#d5c27d' : look.hand === 'bat' ? '#77533a' : '#e1d8bf' }));
+    held.position.set(0.34, 0.9, -0.18); held.rotation.z = look.hand === 'bat' ? -0.2 : 0; group.add(held);
+  }
   const tagCanvas = document.createElement('canvas'); tagCanvas.width = 512; tagCanvas.height = 128;
   const ctx = tagCanvas.getContext('2d'); ctx.fillStyle = '#111827cc'; ctx.roundRect(10, 10, 492, 108, 24); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.font = 'bold 48px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(player.name, 256, 78);
   const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(tagCanvas), transparent: true })); tag.position.y = 2.55; tag.scale.set(2.8, 0.7, 1); group.add(tag);
+  group.userData.limbs = [...legs, ...arms]; group.userData.legs = legs; group.userData.arms = arms; group.userData.phase = 0; group.userData.walking = false;
   scene.add(group); return group;
 }
 function renderPlayers() {
@@ -229,8 +265,15 @@ function renderPlayers() {
     if (player.id === selfId) continue;
     active.add(player.id);
     let model = remotePlayers.get(player.id);
-    if (!model) { model = makeRemote(player); remotePlayers.set(player.id, model); }
+    if (!model || model.userData.avatarKey !== JSON.stringify(player.avatar || {})) { if (model) scene.remove(model); model = makeRemote(player); model.userData.avatarKey = JSON.stringify(player.avatar || {}); remotePlayers.set(player.id, model); }
+    const moved = Math.hypot(player.x - (model.userData.lastX ?? player.x), player.z - (model.userData.lastZ ?? player.z));
+    model.userData.walking = moved > 0.015;
+    model.userData.phase += Math.min(moved * 5, 0.7);
+    model.userData.lastX = player.x; model.userData.lastZ = player.z;
     model.position.set(player.x, 0, player.z); model.rotation.y = player.yaw;
+    const swing = model.userData.walking ? Math.sin(model.userData.phase) * 0.55 : 0;
+    model.userData.legs.forEach((part, index) => { part.rotation.x = index ? swing : -swing; });
+    model.userData.arms.forEach((part, index) => { part.rotation.x = index ? -swing * 0.7 : swing * 0.7; });
   }
   for (const [id, model] of remotePlayers) if (!active.has(id)) { scene.remove(model); remotePlayers.delete(id); }
 }
@@ -243,6 +286,7 @@ function connect() {
     let message; try { message = JSON.parse(data); } catch { return; }
     if (message.type === 'welcome') {
       selfId = message.self.id; camera.position.set(message.self.x, 1.7, message.self.z);
+      socket.send(JSON.stringify({ type: 'appearance', avatar }));
       players = message.players; updateClock(message.clock.seconds); currentEvent = message.event;
       renderPlayers();
       if (message.event?.active) showEvent(message.event);
@@ -250,8 +294,17 @@ function connect() {
     else if (message.type === 'clock') updateClock(message.seconds);
     else if (message.type === 'event') { currentEvent = message.event; showEvent(message.event); }
   });
-  socket.addEventListener('close', () => {
+  socket.addEventListener('close', (event) => {
     $('#connectionDot').classList.remove('online'); $('#connectionText').textContent = '连接中断 · 重连中';
+    if (event.code === 4003) {
+      authenticatedUser = null;
+      $('#logoutButton').classList.add('hidden');
+      $('#accountMenu').replaceChildren();
+      $('#startScreen').classList.add('hidden');
+      $('#authError').textContent = '账号已停用，请联系管理员。';
+      $('#authScreen').classList.remove('hidden');
+      return;
+    }
     if (authenticatedUser) setTimeout(() => { if (authenticatedUser) connect(); }, 1800);
   });
 }
@@ -261,9 +314,26 @@ function isBlocked(x, z) {
   return colliders.some((r) => x > r.minX - 0.65 && x < r.maxX + 0.65 && z > r.minZ - 0.65 && z < r.maxZ + 0.65);
 }
 function updateMovement(delta) {
-  if (!controls.isLocked) return;
-  const speed = keys.has('shift') ? 9 : 4.5;
+  const crouching = keys.has('control');
+  const targetEyeHeight = crouching ? 1.05 : 1.7;
+  camera.position.y += (targetEyeHeight + jumpHeight - camera.position.y) * Math.min(1, delta * 12);
+  if (keys.has(' ') && jumpHeight === 0 && !crouching && controls.isLocked) verticalVelocity = 5.4;
+  if (verticalVelocity !== 0 || jumpHeight > 0) {
+    verticalVelocity -= 14 * delta;
+    jumpHeight = Math.max(0, jumpHeight + verticalVelocity * delta);
+    if (jumpHeight === 0) verticalVelocity = 0;
+  }
+  if (!controls.isLocked) { movingAmount *= 0.85; animateFirstPerson(delta, crouching); return; }
+  const stats = getAvatarStats();
+  const now = performance.now();
+  const sprinting = keys.has('shift') && stamina > 0 && !crouching;
+  const elapsed = Math.max(0, now - lastStaminaAt) / 1000; lastStaminaAt = now;
+  stamina = THREE.MathUtils.clamp(stamina + (sprinting ? -18 : 11) * elapsed, 0, 100);
+  $('#staminaFill').style.width = `${stamina}%`;
+  const speed = (crouching ? 1.8 : sprinting ? 8.4 : 4.2) * stats.speed / 100;
   direction.set(Number(keys.has('d')) - Number(keys.has('a')), 0, Number(keys.has('s')) - Number(keys.has('w'))).normalize();
+  movingAmount += ((direction.lengthSq() ? (sprinting ? 1 : crouching ? 0.38 : 0.65) : 0) - movingAmount) * Math.min(1, delta * 9);
+  if (direction.lengthSq()) stepPhase += delta * (sprinting ? 15 : crouching ? 6 : 9);
   if (direction.lengthSq()) {
     const forward = new THREE.Vector3(); controls.getDirection(forward); forward.y = 0; forward.normalize();
     const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
@@ -273,11 +343,23 @@ function updateMovement(delta) {
     if (!isBlocked(nextX, camera.position.z)) camera.position.x = nextX;
     if (!isBlocked(camera.position.x, nextZ)) camera.position.z = nextZ;
   }
-  const now = performance.now();
   if (now - lastSentAt > 100 && socket?.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify({ type: 'move', x: camera.position.x, z: camera.position.z, yaw: camera.rotation.y }));
     lastSentAt = now;
   }
+  animateFirstPerson(delta, crouching, sprinting);
+}
+function animateFirstPerson(delta, crouching, sprinting = false) {
+  const swing = Math.sin(stepPhase) * movingAmount;
+  const crouchDrop = crouching ? 0.13 : 0;
+  firstPerson.position.y += (-crouchDrop - firstPerson.position.y) * Math.min(1, delta * 10);
+  firstPerson.position.x = Math.sin(stepPhase * 0.5) * movingAmount * 0.025;
+  firstPerson.position.z = Math.abs(Math.cos(stepPhase)) * movingAmount * (sprinting ? 0.045 : 0.025);
+  firstPersonParts.leftArm.rotation.x = swing * 0.68 + (sprinting ? -0.12 : 0);
+  firstPersonParts.rightArm.rotation.x = -swing * 0.68 + (sprinting ? -0.12 : 0);
+  firstPersonParts.leftLeg.rotation.x = -swing * 0.48;
+  firstPersonParts.rightLeg.rotation.x = swing * 0.48;
+  if (jumpHeight > 0) { firstPersonParts.leftArm.rotation.x -= 0.32; firstPersonParts.rightArm.rotation.x -= 0.32; }
 }
 
 $('#startButton').addEventListener('click', () => controls.lock());
@@ -323,6 +405,67 @@ function enterAuthenticatedGame(user) {
   if (!socket || socket.readyState === WebSocket.CLOSED) connect();
   $('#startScreen').classList.remove('hidden');
 }
+
+function normalizeAvatar(value) {
+  const safe = {};
+  for (const slot of avatarSlots) safe[slot] = avatarChoices[slot].includes(value?.[slot]) ? value[slot] : ({ hat: 'none', top: 'uniform', pants: 'uniform', shoes: 'sneakers', hand: 'none' })[slot];
+  return safe;
+}
+function makeFirstPersonCharacter() {
+  const skin = new THREE.MeshStandardMaterial({ color: '#d4af8d', roughness: 0.9 });
+  const sleeve = new THREE.MeshStandardMaterial({ color: avatarColors[avatar.top] || '#718b79', roughness: 0.95 });
+  const pants = new THREE.MeshStandardMaterial({ color: avatarColors[avatar.pants] || '#35414c', roughness: 1 });
+  const handItemColor = new THREE.MeshStandardMaterial({ color: avatar.hand === 'bat' ? '#77533a' : avatar.hand === 'flashlight' ? '#d5c27d' : '#ded6be', roughness: 0.8 });
+  firstPerson.clear();
+  for (const side of ['left', 'right']) {
+    const sign = side === 'left' ? -1 : 1;
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.43, 3, 6), sleeve.clone());
+    arm.position.set(sign * 0.38, -0.47, -0.75); arm.rotation.z = -sign * 0.22; firstPerson.add(arm);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.105, 8, 6), skin); hand.position.set(sign * 0.4, -0.77, -0.83); firstPerson.add(hand);
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.52, 3, 6), pants.clone());
+    leg.position.set(sign * 0.2, -1.05, -0.52); firstPerson.add(leg);
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.13, 0.38), new THREE.MeshStandardMaterial({ color: avatar.shoes === 'boots' ? '#57483d' : '#d8d4c8' }));
+    shoe.position.set(sign * 0.2, -1.4, -0.69); firstPerson.add(shoe);
+    firstPersonParts[`${side}Arm`] = arm; firstPersonParts[`${side}Leg`] = leg;
+  }
+  if (avatar.hand !== 'none') {
+    const held = avatar.hand === 'flashlight' ? new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 0.38, 7), handItemColor) : new THREE.Mesh(new THREE.BoxGeometry(avatar.hand === 'bat' ? 0.09 : 0.19, avatar.hand === 'bat' ? 0.66 : 0.24, 0.09), handItemColor);
+    held.position.set(0.41, -0.76, -1.02); held.rotation.z = avatar.hand === 'bat' ? -0.18 : 0; firstPerson.add(held);
+  }
+}
+makeFirstPersonCharacter();
+function getAvatarStats() {
+  const stats = { speed: 100, stamina: 100, attack: 10, defense: 10, stealth: 30, carry: 20, perception: 40 };
+  if (avatar.top === 'coat') { stats.speed -= 5; stats.defense += 12; }
+  if (avatar.top === 'hoodie') { stats.stealth += 8; }
+  if (avatar.pants === 'cargo') stats.carry += 15;
+  if (avatar.shoes === 'boots') { stats.speed -= 8; stats.defense += 5; }
+  if (avatar.shoes === 'quiet') { stats.stealth += 18; stats.speed -= 3; }
+  if (avatar.hand === 'bat') { stats.attack += 25; stats.speed -= 4; stats.carry -= 2; }
+  if (avatar.hand === 'flashlight') stats.perception += 15;
+  if (avatar.hand === 'book') { stats.perception += 10; stats.carry -= 1; }
+  if (avatar.hat === 'bucket') stats.stealth += 3;
+  return stats;
+}
+function renderCharacter() {
+  const stats = getAvatarStats();
+  const rows = [['speed', '移动速度'], ['stamina', '耐力'], ['attack', '攻击力'], ['defense', '防御'], ['stealth', '潜行'], ['carry', '负重'], ['perception', '观察力']];
+  $('#characterStats').innerHTML = rows.map(([key, name]) => `<div class="stat-row"><span>${name}</span><div class="stat-track"><i style="width:${Math.min(100, stats[key])}%"></i></div><b>${stats[key]}</b></div>`).join('');
+  $('#avatarPreview').dataset.top = avatar.top; $('#avatarPreview').dataset.pants = avatar.pants; $('#avatarPreview').dataset.shoes = avatar.shoes; $('#avatarPreview').dataset.hat = avatar.hat; $('#avatarPreview').dataset.hand = avatar.hand;
+  $('#previewLabel').textContent = `${avatarLabels.top[avatar.top]} · ${avatarLabels.hand[avatar.hand]}`;
+  makeFirstPersonCharacter();
+}
+for (const slot of avatarSlots) $(`#${slot}Select`).value = avatar[slot];
+for (const slot of avatarSlots) $(`#${slot}Select`).addEventListener('change', (event) => { avatar[slot] = event.target.value; renderCharacter(); });
+$('#characterButton').addEventListener('click', () => { $('#characterScreen').classList.remove('hidden'); renderCharacter(); });
+$('#closeCharacter').addEventListener('click', () => $('#characterScreen').classList.add('hidden'));
+$('#saveCharacter').addEventListener('click', () => {
+  try { localStorage.setItem('qujiang-character-v1', JSON.stringify(avatar)); } catch {}
+  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'appearance', avatar }));
+  $('#characterHint').textContent = '角色已保存；外观同步到当前房间。';
+});
+try { avatar = normalizeAvatar(JSON.parse(localStorage.getItem('qujiang-character-v1') || '{}')); } catch { avatar = normalizeAvatar({}); }
+renderCharacter();
 $('#logoutButton').addEventListener('click', async () => {
   authenticatedUser = null;
   if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, 'logout');

@@ -40,7 +40,21 @@ function currentEvent() {
 }
 
 function snapshot() {
-  return [...players.values()].map(({ id, x, z, yaw, color, name }) => ({ id, x, z, yaw, color, name }));
+  return [...players.values()].map(({ id, x, z, yaw, color, name, avatar }) => ({ id, x, z, yaw, color, name, avatar }));
+}
+
+const avatarOptions = {
+  hat: ['none', 'cap', 'bucket'], top: ['uniform', 'hoodie', 'coat'], pants: ['uniform', 'jeans', 'cargo'],
+  shoes: ['sneakers', 'boots', 'quiet'], hand: ['none', 'flashlight', 'bat', 'book']
+};
+function validateAvatar(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const avatar = {};
+  for (const [slot, options] of Object.entries(avatarOptions)) {
+    if (!options.includes(input[slot])) return null;
+    avatar[slot] = input[slot];
+  }
+  return avatar;
 }
 
 function broadcast(message) {
@@ -88,7 +102,7 @@ async function sessionUser(req) {
 }
 
 function requireTls(req) {
-  return process.env.NODE_ENV !== 'production' || secureRequest(req);
+  return process.env.REQUIRE_HTTPS !== 'true' || secureRequest(req);
 }
 
 function contentType(filePath) {
@@ -224,7 +238,7 @@ server.on('upgrade', async (req, socket, head) => {
 wss.on('connection', (socket, _request, user) => {
   const id = crypto.randomUUID();
   const index = players.size;
-  const player = { id, userId: String(user.id), x: -9 + (index % 4) * 3, z: 19 + Math.floor(index / 4) * 3, yaw: 0,
+  const player = { id, userId: String(user.id), x: -9 + (index % 4) * 3, z: 19 + Math.floor(index / 4) * 3, yaw: 0, avatar: { hat: 'none', top: 'uniform', pants: 'uniform', shoes: 'sneakers', hand: 'none' },
     color: ['#f1c27d', '#b5d8ff', '#e7b4ef', '#c4e6ad'][index % 4], name: user.nickname };
   players.set(id, player);
   socket.playerId = id;
@@ -234,7 +248,15 @@ wss.on('connection', (socket, _request, user) => {
     let message;
     try { message = JSON.parse(raw.toString()); } catch { return; }
     const current = players.get(id);
-    if (!current || message.type !== 'move') return;
+    if (!current) return;
+    if (message.type === 'appearance') {
+      const avatar = validateAvatar(message.avatar);
+      if (!avatar) return;
+      current.avatar = avatar;
+      broadcast({ type: 'players', players: snapshot() });
+      return;
+    }
+    if (message.type !== 'move') return;
     const x = Number(message.x); const z = Number(message.z); const yaw = Number(message.yaw);
     if (![x, z, yaw].every(Number.isFinite)) return;
     current.x = Math.max(-42, Math.min(42, x)); current.z = Math.max(-18, Math.min(54, z)); current.yaw = yaw;

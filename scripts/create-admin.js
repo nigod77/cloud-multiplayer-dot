@@ -42,10 +42,13 @@ async function main() {
   if (!validatePassword(password)) throw new Error('Password must be 6-128 characters.');
   const passwordHash = await hashPassword(password);
   const key = nickname.toLocaleLowerCase('en-US');
+  const otherAdmin = await pool.query('SELECT nickname FROM users WHERE role = $1 AND nickname_key <> $2 LIMIT 1', ['admin', key]);
+  if (otherAdmin.rowCount) throw new Error(`Only one administrator is allowed. Existing admin: ${otherAdmin.rows[0].nickname}`);
   const result = await pool.query(
     `INSERT INTO users (nickname, nickname_key, password_hash, role)
      VALUES ($1, $2, $3, 'admin')
-     ON CONFLICT (nickname_key) DO UPDATE SET role = 'admin', updated_at = now()
+     ON CONFLICT (nickname_key) DO UPDATE SET role = 'admin', password_hash = EXCLUDED.password_hash,
+       disabled = false, updated_at = now()
      RETURNING nickname, role`,
     [nickname, key, passwordHash]
   );
