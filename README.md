@@ -35,4 +35,13 @@
 
 服务器安装 Node.js 后，在项目目录执行 `npm install` 和 `npm start`，并放行 TCP 端口 `3000`。如果使用域名或 HTTPS，建议在 Nginx 等反向代理后转发到 `127.0.0.1:3000`，这样浏览器会自动使用安全的 WebSocket 连接。
 
+代码推送到 GitHub 后，在服务器执行以下命令即可拉取、测试、迁移数据库并重启服务：
+
+```bash
+cd /home/ubuntu/apps/cloud-multiplayer-dot
+bash scripts/deploy.sh
+```
+
+脚本默认部署 `main` 分支到 `qujiang-night-watch.service`，并检查 `http://127.0.0.1:3000/api/me`。服务器需要保持 `.env` 私有、Node.js/npm、Git、curl 和 systemctl 可用；脚本拒绝覆盖服务器上的未提交改动。
+
 生产环境可以设置 `REQUIRE_HTTPS=true` 强制注册/登录走 HTTPS；默认兼容 HTTP 部署，但 HTTP 不会加密传输中的密码。生产服务需要单独的 `DATABASE_URL` 指向 PostgreSQL 游戏专用数据库。数据库迁移命令为 `npm run db:migrate`；管理员通过服务器 SSH 上的 `npm run admin:create` 交互创建，密码输入不回显。不要把数据库地址、密码或 `.env` 加入 Git。
